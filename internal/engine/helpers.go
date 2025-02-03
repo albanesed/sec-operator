@@ -1,0 +1,83 @@
+package engine
+
+import (
+	"strings"
+	"time"
+)
+
+func matchesFields(event Event, match map[string]string) bool {
+	for key, expected := range match {
+		actual, exists := event.Fields[key]
+		if !exists || actual != expected {
+			return false
+		}
+	}
+	return true
+}
+
+// buildCorrelationKey joins field values with "|" to form the grouping key.
+// pipe works fine here — k8s names don't allow it
+func buildCorrelationKey(event Event, fields []string) string {
+	if len(fields) == 0 {
+		return ""
+	}
+
+	parts := make([]string, len(fields))
+	for i, field := range fields {
+		parts[i] = event.Fields[field]
+	}
+	return strings.Join(parts, "|")
+}
+
+func extractMatchFields(params map[string]any) map[string]string {
+	return extractMatchFieldsKey(params, "matchFields")
+}
+
+func extractMatchFieldsKey(params map[string]any, key string) map[string]string {
+	if params == nil {
+		return map[string]string{}
+	}
+
+	raw, ok := params[key]
+	if !ok {
+		return map[string]string{}
+	}
+
+	if mf, ok := raw.(map[string]string); ok {
+		return mf
+	}
+
+	if mf, ok := raw.(map[string]any); ok {
+		result := make(map[string]string, len(mf))
+		for k, v := range mf {
+			if s, ok := v.(string); ok {
+				result[k] = s
+			}
+		}
+		return result
+	}
+
+	return map[string]string{}
+}
+
+func extractDuration(params map[string]any, key string) time.Duration {
+	if params == nil {
+		return 0
+	}
+
+	raw, ok := params[key]
+	if !ok {
+		return 0
+	}
+
+	str, ok := raw.(string)
+	if !ok {
+		return 0
+	}
+
+	d, err := time.ParseDuration(str)
+	if err != nil {
+		return 0
+	}
+	return d
+}
