@@ -6,6 +6,9 @@ import (
 )
 
 func matchesFields(event Event, match map[string]string) bool {
+	if len(match) == 0 {
+		return true
+	}
 	for key, expected := range match {
 		actual, exists := event.Fields[key]
 		if !exists || actual != expected {
