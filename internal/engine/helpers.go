@@ -63,6 +63,26 @@ func extractMatchFieldsKey(params map[string]any, key string) map[string]string 
 	return map[string]string{}
 }
 
+func extractThreshold(params map[string]any, key string) int {
+	if params == nil {
+		return 0
+	}
+
+	raw, ok := params[key]
+	if !ok {
+		return 0
+	}
+
+	switch v := raw.(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	default:
+		return 0
+	}
+}
+
 func extractDuration(params map[string]any, key string) time.Duration {
 	if params == nil {
 		return 0
