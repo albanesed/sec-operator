@@ -43,7 +43,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, action engine.Action, trigger
 			"actionType", action.Type,
 			"error", err,
 		)
-		return fmt.Errorf("dispatcher.Dispatch: %w", err)
+		return fmt.Errorf("dispatch %q: %w", action.Type, err)
 	}
 
 	return nil
