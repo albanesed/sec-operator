@@ -1,0 +1,27 @@
+apiVersion: sec.io/v1alpha1
+kind: CorrelationRule
+metadata:
+  name: deploy-without-rollback
+  namespace: production
+spec:
+  type: PairWithWindow
+  sourceFilter: kubernetes-events
+  correlateBy:
+    - involvedObject.name
+    - namespace
+  openMatch:
+    reason: "FailedCreate"
+    involvedObject.kind: "ReplicaSet"
+  closeMatch:
+    reason: "ScalingReplicaSet"
+    involvedObject.kind: "Deployment"
+  window: "5m"
+  actions:
+    - type: webhook
+      url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+      template: |
+        Deploy {{ index .Fields "involvedObject.name" }} in
+        {{ index .Fields "namespace" }} has been failing for 5 minutes
+        without automatic recovery.
+    - type: k8s-event
+      template: "Deploy failed without recovery for 5 minutes"

@@ -1,0 +1,23 @@
+apiVersion: sec.io/v1alpha1
+kind: CorrelationRule
+metadata:
+  name: excessive-restarts
+  namespace: default
+spec:
+  type: Threshold
+  sourceFilter: kubernetes-events
+  matchFields:
+    reason: "Started"
+    involvedObject.kind: "Pod"
+  correlateBy:
+    - involvedObject.name
+    - namespace
+  window: "15m"
+  threshold: 5
+  actions:
+    - type: webhook
+      url: "https://hooks.slack.com/services/XXX/YYY/ZZZ"
+      template: |
+        Pod {{ index .Fields "involvedObject.name" }} in
+        {{ index .Fields "namespace" }} had 5+ restarts in 15 minutes.
+        Possible instability.

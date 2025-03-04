@@ -1,0 +1,23 @@
+apiVersion: sec.io/v1alpha1
+kind: CorrelationRule
+metadata:
+  name: unresolved-critical-alert
+spec:
+  type: PairWithWindow
+  sourceFilter: prometheus-webhook
+  correlateBy:
+    - alertname
+    - namespace
+  openMatch:
+    status: "firing"
+    severity: "critical"
+  closeMatch:
+    status: "resolved"
+  window: "15m"
+  actions:
+    - type: webhook
+      url: "https://pagerduty.com/webhook/XXX"
+      template: |
+        ESCALATION: Alert {{ index .Fields "alertname" }} in
+        {{ index .Fields "namespace" }} is firing for 15 minutes
+        without resolution.
