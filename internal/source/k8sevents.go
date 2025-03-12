@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -24,6 +25,8 @@ type K8sEventSource struct {
 	stopCh    chan struct{}
 	stopOnce  sync.Once
 	factory   informers.SharedInformerFactory
+
+	initialSyncDone atomic.Bool
 }
 
 func NewK8sEventSource(client kubernetes.Interface, namespace string, eventCh chan<- engine.Event) *K8sEventSource {
@@ -73,6 +76,8 @@ func (s *K8sEventSource) Start(ctx context.Context) error {
 		return fmt.Errorf("cache sync interrupted: %w", ctx.Err())
 	}
 
+	s.initialSyncDone.Store(true)
+
 	slog.Info("k8sevents: cache synced, watching for events",
 		"namespace", s.namespaceForLog(),
 	)
@@ -97,6 +102,10 @@ func (s *K8sEventSource) Stop() {
 }
 
 func (s *K8sEventSource) onEvent(obj interface{}) {
+	if !s.initialSyncDone.Load() {
+		return
+	}
+
 	k8sEvent, ok := obj.(*corev1.Event)
 	if !ok {
 		slog.Warn("k8sevents: received non-Event object, skipping")
