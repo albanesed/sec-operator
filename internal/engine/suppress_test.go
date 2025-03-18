@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 )
@@ -101,6 +102,43 @@ func TestSuppressProcessor(t *testing.T) {
 			t.Errorf("at boundary: got %d actions, want 1", len(actions))
 		}
 	})
+}
+
+// TestSuppressConcurrency verifies that concurrent ProcessEvent calls don't
+// cause races on the internal suppress map.
+func TestSuppressConcurrency(t *testing.T) {
+	clock := NewFakeClock(time.Date(2025, 1, 1, 12, 0, 0, 0, time.UTC))
+	config := RuleConfig{
+		Name: "concurrent-suppress", Type: "SingleWithSuppress",
+		CorrelateBy: []string{"involvedObject.name"},
+		Actions:     []Action{{Type: "webhook"}},
+		Params: map[string]any{
+			"matchFields":  map[string]string{"reason": "BackOff"},
+			"suppressFor": "5m",
+		},
+	}
+	p := NewSuppressProcessor(config, clock)
+
+	var wg sync.WaitGroup
+	pods := []string{"pod-a", "pod-b", "pod-c", "pod-d"}
+
+	for i := 0; i < 50; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			pod := pods[i%len(pods)]
+			event := Event{
+				Source: "kubernetes-events",
+				Fields: map[string]string{
+					"reason":              "BackOff",
+					"involvedObject.name": pod,
+				},
+			}
+			p.ProcessEvent(context.Background(), event)
+		}(i)
+	}
+
+	wg.Wait()
 }
 
 func TestSuppressProcessorStop(t *testing.T) {

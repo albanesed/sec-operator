@@ -20,6 +20,7 @@ type Engine struct {
 	done     chan struct{}
 	stopOnce sync.Once
 
+	statsMu     sync.Mutex
 	matchCounts map[string]int64
 	matchTimes  map[string]time.Time
 
@@ -66,22 +67,25 @@ func (e *Engine) AddRule(config RuleConfig, processor RuleProcessor) {
 
 func (e *Engine) RemoveRule(name string) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
-
 	processor, ok := e.processors[name]
 	if !ok {
+		e.mu.Unlock()
 		e.logger.Warn("attempted to remove non-existent rule", "rule", name)
 		return
 	}
-
 	processor.Stop()
 	delete(e.processors, name)
+	total := len(e.processors)
+	e.mu.Unlock()
+
+	e.statsMu.Lock()
 	delete(e.matchCounts, name)
 	delete(e.matchTimes, name)
+	e.statsMu.Unlock()
 
 	e.logger.Info("rule removed",
 		"rule", name,
-		"total_rules", len(e.processors),
+		"total_rules", total,
 	)
 }
 
@@ -91,8 +95,8 @@ func (e *Engine) ProcessEvent(ctx context.Context, event Event) ([]Action, error
 		return nil, fmt.Errorf("context cancelled: %w", err)
 	}
 
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.mu.RLock()
+	defer e.mu.RUnlock()
 
 	var actions []Action
 
@@ -105,8 +109,11 @@ func (e *Engine) ProcessEvent(ctx context.Context, event Event) ([]Action, error
 				"actions_count", len(result),
 			)
 			actions = append(actions, result...)
+
+			e.statsMu.Lock()
 			e.matchCounts[name]++
 			e.matchTimes[name] = event.Timestamp
+			e.statsMu.Unlock()
 		}
 	}
 
@@ -140,15 +147,15 @@ func (e *Engine) Done() <-chan struct{} {
 }
 
 func (e *Engine) MatchStats(ruleName string) (int64, time.Time) {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
+	e.statsMu.Lock()
+	defer e.statsMu.Unlock()
 	return e.matchCounts[ruleName], e.matchTimes[ruleName]
 }
 
 // RecordMatch updates stats for a rule — called by async processors like PairWithWindow.
 func (e *Engine) RecordMatch(ruleName string, timestamp time.Time) {
-	e.mu.Lock()
+	e.statsMu.Lock()
 	e.matchCounts[ruleName]++
 	e.matchTimes[ruleName] = timestamp
-	e.mu.Unlock()
+	e.statsMu.Unlock()
 }

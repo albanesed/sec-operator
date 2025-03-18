@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -111,5 +113,44 @@ func TestThresholdWindowEdge(t *testing.T) {
 
 	if got := p.ProcessEvent(context.Background(), event); len(got) != 1 {
 		t.Errorf("at window edge: got %d actions, want 1", len(got))
+	}
+}
+
+// TestThresholdConcurrency sends events from multiple goroutines and checks
+// that triggers are counted correctly under race conditions.
+func TestThresholdConcurrency(t *testing.T) {
+	clock := NewFakeClock(time.Now())
+	p := NewThresholdProcessor(newThresholdConfig(5, "10m"), clock)
+
+	var triggered atomic.Int64
+	var wg sync.WaitGroup
+
+	event := Event{
+		Source: "kubernetes-events",
+		Fields: map[string]string{
+			"reason":              "Started",
+			"involvedObject.name": "shared-pod",
+			"namespace":           "default",
+		},
+	}
+
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			got := p.ProcessEvent(context.Background(), event)
+			if len(got) > 0 {
+				triggered.Add(1)
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	// with threshold=5 and 20 events, we should get at least 1 trigger and at most 4
+	// (exact count depends on goroutine scheduling)
+	n := triggered.Load()
+	if n < 1 || n > 4 {
+		t.Errorf("triggered %d times, expected between 1 and 4", n)
 	}
 }

@@ -17,7 +17,8 @@ import (
 // Renders the action template with the trigger event and posts to the configured URL.
 // Retries once on failure.
 type WebhookExecutor struct {
-	client *http.Client
+	client     *http.Client
+	retryDelay time.Duration
 }
 
 func NewWebhookExecutor() *WebhookExecutor {
@@ -25,6 +26,7 @@ func NewWebhookExecutor() *WebhookExecutor {
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
+		retryDelay: 2 * time.Second,
 	}
 }
 
@@ -53,7 +55,7 @@ func (w *WebhookExecutor) Execute(ctx context.Context, action engine.Action, tri
 	select {
 	case <-ctx.Done():
 		return fmt.Errorf("retry cancelled: %w", ctx.Err())
-	case <-time.After(2 * time.Second):
+	case <-time.After(w.retryDelay):
 	}
 
 	err = w.doPost(ctx, url, body)

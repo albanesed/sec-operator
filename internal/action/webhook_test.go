@@ -7,9 +7,17 @@ import (
 	"net/http/httptest"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/secoperator/sec-operator/internal/engine"
 )
+
+func newWebhookExecutorForTest(client *http.Client, retryDelay time.Duration) *WebhookExecutor {
+	return &WebhookExecutor{
+		client:     client,
+		retryDelay: retryDelay,
+	}
+}
 
 func newTestEvent() engine.Event {
 	return engine.Event{
@@ -40,8 +48,7 @@ func TestWebhookExecuteSuccess(t *testing.T) {
 	}))
 	defer server.Close()
 
-	executor := NewWebhookExecutor()
-	executor.client = server.Client()
+	executor := newWebhookExecutorForTest(server.Client(), 0)
 
 	action := engine.Action{
 		Type:     "webhook",
@@ -66,14 +73,53 @@ func TestWebhookExecuteSuccess(t *testing.T) {
 	}
 }
 
+// Server fails the first request (500), succeeds on retry.
+func TestWebhookExecuteRetryOnFailure(t *testing.T) {
+	var mu sync.Mutex
+	var requestCount int
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requestCount++
+		count := requestCount
+		mu.Unlock()
+
+		if count == 1 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	executor := newWebhookExecutorForTest(server.Client(), 0)
+
+	action := engine.Action{
+		Type:     "webhook",
+		Config:   map[string]string{"url": server.URL},
+		Template: "test message",
+	}
+
+	err := executor.Execute(context.Background(), action, newTestEvent())
+	if err != nil {
+		t.Fatalf("Execute returned error after retry: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+
+	if requestCount != 2 {
+		t.Errorf("request count = %d, want 2", requestCount)
+	}
+}
+
 func TestWebhookExecuteBothAttemptsFail(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 	}))
 	defer server.Close()
 
-	executor := NewWebhookExecutor()
-	executor.client = server.Client()
+	executor := newWebhookExecutorForTest(server.Client(), 0)
 
 	action := engine.Action{
 		Type:     "webhook",
@@ -112,8 +158,7 @@ func TestWebhookExecuteEmptyTemplate(t *testing.T) {
 	}))
 	defer server.Close()
 
-	executor := NewWebhookExecutor()
-	executor.client = server.Client()
+	executor := newWebhookExecutorForTest(server.Client(), 0)
 
 	action := engine.Action{
 		Type:     "webhook",
@@ -143,5 +188,32 @@ func TestWebhookExecuteInvalidTemplate(t *testing.T) {
 	err := executor.Execute(context.Background(), action, newTestEvent())
 	if err == nil {
 		t.Fatal("Execute should return error for invalid template")
+	}
+}
+
+func TestWebhookExecuteContextCancelled(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer server.Close()
+
+	executor := newWebhookExecutorForTest(server.Client(), 100*time.Millisecond)
+
+	action := engine.Action{
+		Type:     "webhook",
+		Config:   map[string]string{"url": server.URL},
+		Template: "test",
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	go func() {
+		time.Sleep(10 * time.Millisecond)
+		cancel()
+	}()
+
+	err := executor.Execute(ctx, action, newTestEvent())
+	if err == nil {
+		t.Fatal("Execute should return error when context is cancelled")
 	}
 }
