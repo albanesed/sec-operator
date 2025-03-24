@@ -20,7 +20,7 @@ func matchesFields(event Event, match map[string]string) bool {
 
 // buildCorrelationKey joins field values with "|" to form the grouping key.
 // pipe works fine here — k8s names don't allow it, so there's no risk of
-// ambiguity when we concatanate field values
+// ambiguity when we concatenate field values
 func buildCorrelationKey(event Event, fields []string) string {
 	if len(fields) == 0 {
 		return ""
