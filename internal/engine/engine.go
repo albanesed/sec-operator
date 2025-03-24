@@ -95,6 +95,8 @@ func (e *Engine) ProcessEvent(ctx context.Context, event Event) ([]Action, error
 		return nil, fmt.Errorf("context cancelled: %w", err)
 	}
 
+	// mu.RLock lets multiple ProcessEvent calls run concurrently.
+	// statsMu is always acquired while holding mu.RLock — never the reverse.
 	e.mu.RLock()
 	defer e.mu.RUnlock()
 

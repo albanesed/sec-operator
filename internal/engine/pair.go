@@ -112,7 +112,9 @@ func (p *PairProcessor) onTimeout(key string) {
 	openEvent := op.openEvent
 	delete(p.operations, key)
 
-	// unlock before send
+	// unlock before sending — if we hold the mutex while blocking on the channel
+	// and the channel is full, any concurrent ProcessEvent call would deadlock.
+	// spent too long debugging this the first time around.
 	p.mu.Unlock()
 
 	for _, action := range p.config.Actions {

@@ -19,7 +19,8 @@ func matchesFields(event Event, match map[string]string) bool {
 }
 
 // buildCorrelationKey joins field values with "|" to form the grouping key.
-// pipe works fine here — k8s names don't allow it
+// pipe works fine here — k8s names don't allow it, so there's no risk of
+// ambiguity when we concatanate field values
 func buildCorrelationKey(event Event, fields []string) string {
 	if len(fields) == 0 {
 		return ""
@@ -36,6 +37,9 @@ func extractMatchFields(params map[string]any) map[string]string {
 	return extractMatchFieldsKey(params, "matchFields")
 }
 
+// extractMatchFieldsKey handles two map types: map[string]string (set
+// directly in tests) and map[string]any (what you get when controller-runtime
+// unmarshals the CRD spec into Params). Sorry for the type switching.
 func extractMatchFieldsKey(params map[string]any, key string) map[string]string {
 	if params == nil {
 		return map[string]string{}
